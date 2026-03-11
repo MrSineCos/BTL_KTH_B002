@@ -1,0 +1,407 @@
+import csv
+from pathlib import Path
+
+import matplotlib.pyplot as plt
+import numpy as np
+import pandas as pd
+from dateutil import parser
+
+
+START_DATE = pd.Timestamp("2010-01-01")
+END_DATE = pd.Timestamp("2024-12-31")
+
+BASE_DIR = Path(__file__).resolve().parent
+DATA_DIR = BASE_DIR / "data"
+CLEANED_DIR = BASE_DIR / "cleaned_data"
+LOG_PATH = BASE_DIR / "data_cleaning_log.txt"
+PLOTS_DIR = BASE_DIR / "plots"
+
+DESCRIPTIVE_STAT_COLUMNS = [
+	"diesel_real_usd_per_gal",
+	"gasoline_real_usd_per_gal",
+	"gasoline_supplied_mbbl_per_day",
+	"gdp_per_capita_usd",
+]
+
+
+def _coerce_datetime(value):
+	if pd.isna(value):
+		return pd.NaT
+	if isinstance(value, (pd.Timestamp, np.datetime64)):
+		return pd.to_datetime(value, errors="coerce")
+	try:
+		return pd.to_datetime(value, errors="coerce")
+	except Exception:
+		try:
+			return pd.to_datetime(parser.parse(str(value)), errors="coerce")
+		except Exception:
+			return pd.NaT
+
+
+def _find_header_row(rows, required_columns):
+	required_columns = [column.strip().lower() for column in required_columns]
+	for index, row in enumerate(rows):
+		normalized = [str(cell).strip().lower() for cell in row]
+		if all(any(required in cell for cell in normalized) for required in required_columns):
+			return index
+	return None
+
+
+def _read_csv_with_detected_header(path, required_columns):
+	with Path(path).open("r", encoding="utf-8-sig", newline="") as handle:
+		rows = list(csv.reader(handle))
+
+	header_row = _find_header_row(rows, required_columns)
+	if header_row is None:
+		raise ValueError(f"Khong tim thay dong header hop le trong file: {path}")
+
+	return pd.read_csv(path, skiprows=header_row, header=0)
+
+
+def _clean_frame(df, date_col, value_cols, freq):
+	out = df[[date_col] + value_cols].copy()
+	diagnostics = {
+		"source_rows": len(out),
+	}
+	out[date_col] = out[date_col].apply(_coerce_datetime)
+
+	for column in value_cols:
+		out[column] = pd.to_numeric(out[column], errors="coerce")
+
+	diagnostics["missing_by_column"] = {
+		column: int(out[column].isna().sum())
+		for column in [date_col] + value_cols
+	}
+
+	before_missing = len(out)
+	out = out.dropna(subset=[date_col])
+	out = out.replace([np.inf, -np.inf], np.nan)
+	out = out.dropna(subset=value_cols, how="all")
+	diagnostics["rows_removed_missing"] = before_missing - len(out)
+
+	before_non_positive = len(out)
+	for column in value_cols:
+		out = out[(out[column].isna()) | (out[column] > 0)]
+	diagnostics["rows_removed_non_positive"] = before_non_positive - len(out)
+
+	before_window = len(out)
+	out = out[(out[date_col] >= START_DATE) & (out[date_col] <= END_DATE)]
+	diagnostics["rows_removed_outside_window"] = before_window - len(out)
+
+	before_duplicates = len(out)
+	out = out.sort_values(date_col).drop_duplicates(subset=[date_col], keep="last").reset_index(drop=True)
+	diagnostics["duplicate_dates_removed"] = before_duplicates - len(out)
+
+	out, outlier_info = _remove_iqr_outliers(out, value_cols)
+	diagnostics["outliers_removed_by_column"] = outlier_info
+
+	if freq == "M":
+		out[date_col] = out[date_col].dt.to_period("M").dt.to_timestamp("M")
+	elif freq == "Q":
+		out[date_col] = out[date_col].dt.to_period("Q").dt.to_timestamp("Q")
+
+	out = out.sort_values(date_col).drop_duplicates(subset=[date_col], keep="last").reset_index(drop=True)
+	diagnostics["rows_final"] = len(out)
+	diagnostics["date_min"] = out[date_col].min()
+	diagnostics["date_max"] = out[date_col].max()
+
+	return out.rename(columns={date_col: "date"}), diagnostics
+
+
+def _remove_iqr_outliers(df, value_cols, multiplier=1.5):
+	filtered = df.copy()
+	removed_counts = {}
+
+	for column in value_cols:
+		series = filtered[column].dropna()
+		if len(series) < 4:
+			removed_counts[column] = 0
+			continue
+
+		q1 = series.quantile(0.25)
+		q3 = series.quantile(0.75)
+		iqr = q3 - q1
+		if pd.isna(iqr) or iqr == 0:
+			removed_counts[column] = 0
+			continue
+
+		lower = q1 - multiplier * iqr
+		upper = q3 + multiplier * iqr
+		mask = filtered[column].between(lower, upper) | filtered[column].isna()
+		removed_counts[column] = int((~mask).sum())
+		filtered = filtered[mask]
+
+	return filtered.reset_index(drop=True), removed_counts
+
+
+def _describe_numeric_columns(df):
+	numeric_df = df.select_dtypes(include=[np.number])
+	if numeric_df.empty:
+		return pd.DataFrame()
+
+	selected_columns = [column for column in DESCRIPTIVE_STAT_COLUMNS if column in numeric_df.columns]
+	if selected_columns:
+		numeric_df = numeric_df[selected_columns]
+
+	stats = numeric_df.agg(["mean", "std", "min", "max", "count"]).T
+	return stats[["mean", "std", "min", "max", "count"]]
+
+
+def _build_dataset_log(dataset_name, cleaned_df, diagnostics, unit_note, output_path, plot_path=None):
+	lines = [
+		f"=== {dataset_name} ===",
+		f"Saved file: {output_path.name}",
+		f"Saved plot: {plot_path.name if plot_path is not None else 'none'}",
+		f"Source rows: {diagnostics['source_rows']}",
+		f"Rows removed because of missing values: {diagnostics['rows_removed_missing']}",
+		f"Rows removed because of non-positive values: {diagnostics['rows_removed_non_positive']}",
+		f"Rows removed outside 2010-2024: {diagnostics['rows_removed_outside_window']}",
+		f"Duplicate dates removed: {diagnostics['duplicate_dates_removed']}",
+		f"Outliers removed by IQR: {_format_dict(diagnostics['outliers_removed_by_column'])}",
+		f"Missing values detected before cleaning: {_format_dict(diagnostics['missing_by_column'])}",
+		f"Unit standardization: {unit_note}",
+		f"Final observations: {diagnostics['rows_final']}",
+		f"Date coverage: {diagnostics['date_min']} -> {diagnostics['date_max']}",
+		"Descriptive statistics (mean, std, min, max, count):",
+	]
+
+	stats = _describe_numeric_columns(cleaned_df)
+	if stats.empty:
+		lines.append("No numeric columns available.")
+	else:
+		lines.append(stats.round(3).to_string())
+
+	return "\n".join(lines)
+
+
+def _plot_time_series(df, dataset_name, plot_filename):
+	plot_df = df.copy()
+	plot_df["date"] = pd.to_datetime(plot_df["date"], errors="coerce")
+	plot_df = plot_df.dropna(subset=["date"]).sort_values("date")
+	value_cols = [column for column in plot_df.columns if column != "date"]
+
+	fig, ax = plt.subplots(figsize=(12, 6))
+	for column in value_cols:
+		ax.plot(plot_df["date"], plot_df[column], linewidth=1.8, label=column)
+
+	ax.set_title(dataset_name)
+	ax.set_xlabel("Date")
+	ax.set_ylabel("Value")
+	ax.grid(True, alpha=0.3)
+	if value_cols:
+		ax.legend()
+	fig.autofmt_xdate()
+	fig.tight_layout()
+
+	plot_path = PLOTS_DIR / plot_filename
+	fig.savefig(plot_path, dpi=200, bbox_inches="tight")
+	plt.close(fig)
+	return plot_path
+
+
+def _write_log_file(log_sections):
+	summary_lines = [
+		f"Thu muc luu ket qua: {CLEANED_DIR}",
+		f"File log: {LOG_PATH}",
+		"",
+	]
+	LOG_PATH.write_text("\n\n".join(summary_lines + log_sections) + "\n", encoding="utf-8")
+
+
+def _format_dict(values):
+	return ", ".join(f"{key}={value}" for key, value in values.items()) if values else "none"
+
+
+def _to_quarterly(df):
+	quarterly = df.copy()
+	quarterly["date"] = pd.to_datetime(quarterly["date"], errors="coerce")
+	value_cols = [column for column in quarterly.columns if column != "date"]
+	quarterly = quarterly.dropna(subset=["date"])
+	quarterly = quarterly.set_index("date").sort_index()[value_cols].resample("QE").mean().dropna(how="all")
+	return quarterly.reset_index()
+
+
+def build_quarterly_panel(diesel_df, gasoline_df, volume_df, gdp_df):
+	output_path = CLEANED_DIR / "energy_macro_panel_2010_2024_quarterly.csv"
+
+	diesel_q = _to_quarterly(diesel_df)
+	gasoline_q = _to_quarterly(gasoline_df)
+	volume_q = _to_quarterly(volume_df)
+	gdp_q = gdp_df.copy()
+	gdp_q["date"] = pd.to_datetime(gdp_q["date"], errors="coerce")
+	gdp_q = gdp_q.sort_values("date").drop_duplicates(subset=["date"], keep="last")
+
+	panel = diesel_q.merge(gasoline_q, on="date", how="inner")
+	panel = panel.merge(volume_q, on="date", how="inner")
+	panel = panel.merge(gdp_q, on="date", how="inner")
+	panel = panel[(panel["date"] >= START_DATE) & (panel["date"] <= END_DATE)]
+	panel = panel.sort_values("date").reset_index(drop=True)
+
+	panel.to_csv(output_path, index=False)
+	plot_path = _plot_time_series(panel, "Quarterly merged panel", "energy_macro_panel_2010_2024_quarterly.png")
+	panel_diagnostics = {
+		"source_rows": min(len(diesel_q), len(gasoline_q), len(volume_q), len(gdp_q)),
+		"rows_removed_missing": 0,
+		"rows_removed_non_positive": 0,
+		"rows_removed_outside_window": 0,
+		"duplicate_dates_removed": 0,
+		"outliers_removed_by_column": {},
+		"missing_by_column": panel.isna().sum().astype(int).to_dict(),
+		"rows_final": len(panel),
+		"date_min": panel["date"].min(),
+		"date_max": panel["date"].max(),
+	}
+	log_text = _build_dataset_log(
+		"Quarterly merged panel",
+		panel,
+		panel_diagnostics,
+		"Monthly price and volume series are aggregated to quarterly means; GDP stays in quarterly USD per capita.",
+		output_path,
+		plot_path,
+	)
+	return panel, output_path, plot_path, log_text
+
+
+def clean_diesel_prices():
+	source_path = DATA_DIR / "Diesel_Fuel_Retail_Prices.csv"
+	output_path = CLEANED_DIR / "Diesel_Fuel_Retail_Prices_clean.csv"
+
+	raw = _read_csv_with_detected_header(source_path, ["Month", "Real Values"])
+	cleaned, diagnostics = _clean_frame(
+		raw,
+		date_col="Month",
+		value_cols=["Real Values"],
+		freq="M",
+	)
+	cleaned = cleaned.rename(columns={"Real Values": "diesel_real_usd_per_gal"})
+
+	cleaned.to_csv(output_path, index=False)
+	plot_path = _plot_time_series(cleaned, "Diesel fuel retail prices", "Diesel_Fuel_Retail_Prices_clean.png")
+	log_text = _build_dataset_log(
+		"Diesel fuel retail prices",
+		cleaned,
+		diagnostics,
+		"Column is standardized to diesel_real_usd_per_gal.",
+		output_path,
+		plot_path,
+	)
+	return cleaned, output_path, plot_path, log_text
+
+
+def clean_regular_gasoline_prices():
+	source_path = DATA_DIR / "Regular_Gasoline_Retail_Prices.csv"
+	output_path = CLEANED_DIR / "Regular_Gasoline_Retail_Prices_clean.csv"
+
+	raw = _read_csv_with_detected_header(source_path, ["Month", "Real Values"])
+	cleaned, diagnostics = _clean_frame(
+		raw,
+		date_col="Month",
+		value_cols=["Real Values"],
+		freq="M",
+	)
+	cleaned = cleaned.rename(columns={"Real Values": "gasoline_real_usd_per_gal"})
+
+	cleaned.to_csv(output_path, index=False)
+	plot_path = _plot_time_series(cleaned, "Regular gasoline retail prices", "Regular_Gasoline_Retail_Prices_clean.png")
+	log_text = _build_dataset_log(
+		"Regular gasoline retail prices",
+		cleaned,
+		diagnostics,
+		"Column is standardized to gasoline_real_usd_per_gal.",
+		output_path,
+		plot_path,
+	)
+	return cleaned, output_path, plot_path, log_text
+
+
+def clean_gasoline_supplied():
+	source_path = DATA_DIR / "Gasoline_Supplied.csv"
+	output_path = CLEANED_DIR / "Gasoline_Supplied_clean.csv"
+
+	raw = _read_csv_with_detected_header(source_path, ["Month"])
+	date_col = "Month"
+	value_col = next(
+		column
+		for column in raw.columns
+		if column != date_col and "link" not in str(column).lower() and "key" not in str(column).lower()
+	)
+
+	cleaned, diagnostics = _clean_frame(raw, date_col=date_col, value_cols=[value_col], freq="M")
+	cleaned = cleaned.rename(columns={value_col: "gasoline_supplied_mbbl_per_day"})
+
+	cleaned.to_csv(output_path, index=False)
+	plot_path = _plot_time_series(cleaned, "Gasoline product supplied", "Gasoline_Supplied_clean.png")
+	log_text = _build_dataset_log(
+		"Gasoline product supplied",
+		cleaned,
+		diagnostics,
+		"Column is standardized to gasoline_supplied_mbbl_per_day and keeps the original Mbbl/day unit.",
+		output_path,
+		plot_path,
+	)
+	return cleaned, output_path, plot_path, log_text
+
+
+def clean_gdp_per_capita():
+	source_path = DATA_DIR / "GDP-per-capita-wb_Quarterly.csv"
+	output_path = CLEANED_DIR / "GDP-per-capita-wb_Quarterly_clean.csv"
+
+	raw = pd.read_csv(source_path)
+	date_col = next(
+		column
+		for column in raw.columns
+		if str(column).strip().lower() in {"observation_date", "date", "period"}
+	)
+	value_col = next(column for column in raw.columns if column != date_col)
+
+	cleaned, diagnostics = _clean_frame(raw, date_col=date_col, value_cols=[value_col], freq="Q")
+	cleaned = cleaned.rename(
+		columns={value_col: "gdp_per_capita_usd"}
+	)
+
+	cleaned.to_csv(output_path, index=False)
+	plot_path = _plot_time_series(cleaned, "GDP per capita", "GDP-per-capita-wb_Quarterly_clean.png")
+	log_text = _build_dataset_log(
+		"GDP per capita",
+		cleaned,
+		diagnostics,
+		"Column is standardized to gdp_per_capita_usd and kept in quarterly USD per capita.",
+		output_path,
+		plot_path,
+	)
+	return cleaned, output_path, plot_path, log_text
+
+
+def main():
+	CLEANED_DIR.mkdir(parents=True, exist_ok=True)
+	PLOTS_DIR.mkdir(parents=True, exist_ok=True)
+
+	diesel_df, diesel_path, diesel_plot, diesel_log = clean_diesel_prices()
+	gasoline_df, gasoline_path, gasoline_plot, gasoline_log = clean_regular_gasoline_prices()
+	volume_df, volume_path, volume_plot, volume_log = clean_gasoline_supplied()
+	gdp_df, gdp_path, gdp_plot, gdp_log = clean_gdp_per_capita()
+	panel_df, panel_path, panel_plot, panel_log = build_quarterly_panel(diesel_df, gasoline_df, volume_df, gdp_df)
+
+	results = [
+		(diesel_df, diesel_path, diesel_plot),
+		(gasoline_df, gasoline_path, gasoline_plot),
+		(volume_df, volume_path, volume_plot),
+		(gdp_df, gdp_path, gdp_plot),
+		(panel_df, panel_path, panel_plot),
+	]
+	log_sections = [
+		diesel_log,
+		gasoline_log,
+		volume_log,
+		gdp_log,
+		panel_log,
+		"=== Output files ===\n" + "\n".join(
+			f"- {output_path.name}: {len(cleaned_df)} dong | plot: {plot_path.name}"
+			for cleaned_df, output_path, plot_path in results
+		),
+	]
+	_write_log_file(log_sections)
+
+
+if __name__ == "__main__":
+	main()
