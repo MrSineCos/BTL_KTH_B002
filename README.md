@@ -1,5 +1,22 @@
 ## Cài đặt dự án
 
+# Cài uv nếu máy chưa có
+
+Windows (PowerShell):
+```powershell
+powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"
+```
+
+macOS / Linux:
+```bash
+curl -LsSf https://astral.sh/uv/install.sh | sh
+```
+
+Kiểm tra cài đặt:
+```bash
+uv --version
+```
+
 # Tạo môi trường ảo (tùy chọn)
 uv venv .venv
 source .venv/bin/activate  # (Windows: .venv\Scripts\activate)
