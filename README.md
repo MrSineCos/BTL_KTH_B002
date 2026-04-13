@@ -19,6 +19,8 @@ uv --version
 
 # Tạo môi trường ảo (tùy chọn)
 uv venv .venv
+
+# Kích hoạt môi trường ảo cho dự án
 source .venv/bin/activate  # (Windows: .venv\Scripts\activate)
 
 # Cài các phụ thuộc
