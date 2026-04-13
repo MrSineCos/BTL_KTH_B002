@@ -1,0 +1,122 @@
+Thu muc luu ket qua: D:\Kinh tế học đại cương\BTL\Đề tài BTL B002\Code\cleaned_data
+
+File log: D:\Kinh tế học đại cương\BTL\Đề tài BTL B002\Code\econometric_results.txt
+
+
+
+=== ƯỚC LƯỢNG MÔ HÌNH LOG-LOG OLS ===
+Biến phụ thuộc (ln_Y): ln(gasoline_supplied_mbbl_per_day)
+Biến độc lập (ln_X): ln(gasoline_real_usd_per_gal), ln(diesel_real_usd_per_gal), ln(gdp_per_capita_usd)
+
+                                  OLS Regression Results                                  
+==========================================================================================
+Dep. Variable:     gasoline_supplied_mbbl_per_day   R-squared:                       0.200
+Model:                                        OLS   Adj. R-squared:                  0.158
+Method:                             Least Squares   F-statistic:                     4.677
+Date:                            Sun, 12 Apr 2026   Prob (F-statistic):            0.00551
+Time:                                    22:48:16   Log-Likelihood:                 119.05
+No. Observations:                              60   AIC:                            -230.1
+Df Residuals:                                  56   BIC:                            -221.7
+Df Model:                                       3                                         
+Covariance Type:                        nonrobust                                         
+================================================================================================
+                                   coef    std err          t      P>|t|      [0.025      0.975]
+------------------------------------------------------------------------------------------------
+const                            7.9210      0.775     10.216      0.000       6.368       9.474
+ln_gasoline_real_usd_per_gal     0.2212      0.076      2.902      0.005       0.069       0.374
+ln_diesel_real_usd_per_gal      -0.2512      0.073     -3.427      0.001      -0.398      -0.104
+ln_gdp_per_capita_usd            0.1139      0.070      1.636      0.108      -0.026       0.253
+==============================================================================
+Omnibus:                        6.265   Durbin-Watson:                   0.738
+Prob(Omnibus):                  0.044   Jarque-Bera (JB):                5.315
+Skew:                          -0.662   Prob(JB):                       0.0701
+Kurtosis:                       3.611   Cond. No.                     1.97e+03
+==============================================================================
+
+Notes:
+[1] Standard Errors assume that the covariance matrix of the errors is correctly specified.
+[2] The condition number is large, 1.97e+03. This might indicate that there are
+strong multicollinearity or other numerical problems.
+
+
+
+=== KIỂM ĐỊNH MÔ HÌNH KINH TẾ LƯỢNG ===
+Biến phụ thuộc (Y): gasoline_supplied_mbbl_per_day
+Biến độc lập (X): gasoline_real_usd_per_gal, diesel_real_usd_per_gal, gdp_per_capita_usd
+
+--- 1. MA TRẬN TƯƠNG QUAN (CORRELATION MATRIX) ---
+                                gasoline_supplied_mbbl_per_day  gasoline_real_usd_per_gal  diesel_real_usd_per_gal  gdp_per_capita_usd
+gasoline_supplied_mbbl_per_day                          1.0000                    -0.2220                  -0.3171              0.1063
+gasoline_real_usd_per_gal                              -0.2220                     1.0000                   0.9457             -0.4339
+diesel_real_usd_per_gal                                -0.3171                     0.9457                   1.0000             -0.2950
+gdp_per_capita_usd                                      0.1063                    -0.4339                  -0.2950              1.0000
+
+--- 2. KIỂM ĐỊNH ĐA CỘNG TUYẾN (VIF) ---
+                 Variable      VIF
+                    const 349.5520
+gasoline_real_usd_per_gal  12.6095
+  diesel_real_usd_per_gal  11.2109
+       gdp_per_capita_usd   1.4585
+
+--- 3. KIỂM ĐỊNH PHƯƠNG SAI THAY ĐỔI (BREUSCH-PAGAN) ---
+LM Statistic: 8.6974
+LM-Test p-value: 0.0336
+F-Statistic: 3.1646
+F-Test p-value: 0.0314
+
+--- 4. KIỂM ĐỊNH PHƯƠNG SAI THAY ĐỔI (WHITE) ---
+LM Statistic: 16.6656
+LM-Test p-value: 0.0542
+F-Statistic: 2.1366
+F-Test p-value: 0.0434
+
+--- 5. KIỂM ĐỊNH TÍNH DỪNG (STATIONARITY) CỦA CÁC CHUỖI ---
+
+>> Biến: gasoline_supplied_mbbl_per_day
+ + Augmented Dickey-Fuller (ADF) Test:
+   ADF Statistic: -2.3075
+   p-value: 0.1695
+   Critical Values:
+     1%: -3.5656
+     5%: -2.9201
+     10%: -2.5980
+ + Phillips-Perron (PP) Test:
+   PP Statistic: -4.3282
+   p-value: 0.0004
+
+>> Biến: gasoline_real_usd_per_gal
+ + Augmented Dickey-Fuller (ADF) Test:
+   ADF Statistic: -2.0951
+   p-value: 0.2465
+   Critical Values:
+     1%: -3.5553
+     5%: -2.9157
+     10%: -2.5957
+ + Phillips-Perron (PP) Test:
+   PP Statistic: -1.6808
+   p-value: 0.4410
+
+>> Biến: diesel_real_usd_per_gal
+ + Augmented Dickey-Fuller (ADF) Test:
+   ADF Statistic: -2.0139
+   p-value: 0.2805
+   Critical Values:
+     1%: -3.5485
+     5%: -2.9128
+     10%: -2.5941
+ + Phillips-Perron (PP) Test:
+   PP Statistic: -1.7054
+   p-value: 0.4283
+
+>> Biến: gdp_per_capita_usd
+ + Augmented Dickey-Fuller (ADF) Test:
+   ADF Statistic: 0.0606
+   p-value: 0.9633
+   Critical Values:
+     1%: -3.5485
+     5%: -2.9128
+     10%: -2.5941
+ + Phillips-Perron (PP) Test:
+   PP Statistic: 0.5671
+   p-value: 0.9868
+

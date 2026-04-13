@@ -5,7 +5,11 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 from dateutil import parser
-
+import statsmodels.api as sm
+from statsmodels.stats.outliers_influence import variance_inflation_factor
+from statsmodels.stats.diagnostic import het_breuschpagan, het_white
+from statsmodels.tsa.stattools import adfuller
+from arch.unitroot import PhillipsPerron
 
 START_DATE = pd.Timestamp("2010-01-01")
 END_DATE = pd.Timestamp("2024-12-31")
@@ -14,6 +18,7 @@ BASE_DIR = Path(__file__).resolve().parent
 DATA_DIR = BASE_DIR / "data"
 CLEANED_DIR = BASE_DIR / "cleaned_data"
 LOG_PATH = BASE_DIR / "data_cleaning_log.txt"
+RESULTS_LOG_PATH = BASE_DIR / "econometric_results.txt"
 PLOTS_DIR = BASE_DIR / "plots"
 
 DESCRIPTIVE_STAT_COLUMNS = [
@@ -199,13 +204,13 @@ def _plot_time_series(df, dataset_name, plot_filename):
 	return plot_path
 
 
-def _write_log_file(log_sections):
+def _write_log_file(log_path, log_sections):
 	summary_lines = [
 		f"Thu muc luu ket qua: {CLEANED_DIR}",
-		f"File log: {LOG_PATH}",
+		f"File log: {log_path}",
 		"",
 	]
-	LOG_PATH.write_text("\n\n".join(summary_lines + log_sections) + "\n", encoding="utf-8")
+	log_path.write_text("\n\n".join(summary_lines + log_sections) + "\n", encoding="utf-8")
 
 
 def _format_dict(values):
@@ -238,7 +243,7 @@ def build_quarterly_panel(diesel_df, gasoline_df, volume_df, gdp_df):
 	panel = panel.sort_values("date").reset_index(drop=True)
 
 	panel.to_csv(output_path, index=False)
-	plot_path = _plot_time_series(panel, "Quarterly merged panel", "energy_macro_panel_2010_2024_quarterly.png")
+	plot_path = None
 	panel_diagnostics = {
 		"source_rows": min(len(diesel_q), len(gasoline_q), len(volume_q), len(gdp_q)),
 		"rows_removed_missing": 0,
@@ -372,6 +377,100 @@ def clean_gdp_per_capita():
 	return cleaned, output_path, plot_path, log_text
 
 
+def run_econometric_tests(df, endog_col, exog_cols):
+	lines = ["=== KIỂM ĐỊNH MÔ HÌNH KINH TẾ LƯỢNG ===", f"Biến phụ thuộc (Y): {endog_col}", f"Biến độc lập (X): {', '.join(exog_cols)}", ""]
+	
+	# Loại bỏ NA trước khi chạy OLS
+	df_clean = df[[endog_col] + exog_cols].dropna()
+	y = df_clean[endog_col]
+	X = sm.add_constant(df_clean[exog_cols])
+	
+	# 1. Ma trận tương quan
+	lines.append("--- 1. MA TRẬN TƯƠNG QUAN (CORRELATION MATRIX) ---")
+	corr_matrix = df_clean.corr().round(4)
+	lines.append(corr_matrix.to_string())
+	lines.append("")
+	
+	# 2. VIF (Đa cộng tuyến)
+	lines.append("--- 2. KIỂM ĐỊNH ĐA CỘNG TUYẾN (VIF) ---")
+	vif_data = pd.DataFrame()
+	vif_data["Variable"] = X.columns
+	vif_data["VIF"] = [variance_inflation_factor(X.values, i) for i in range(X.shape[1])]
+	lines.append(vif_data.round(4).to_string(index=False))
+	lines.append("")
+	
+	# Chạy OLS để lấy phần dư cho các kiểm định phương sai thay đổi
+	model = sm.OLS(y, X).fit()
+	
+	# 3. Breusch-Pagan Test
+	lines.append("--- 3. KIỂM ĐỊNH PHƯƠNG SAI THAY ĐỔI (BREUSCH-PAGAN) ---")
+	bp_test = het_breuschpagan(model.resid, model.model.exog)
+	lines.append(f"LM Statistic: {bp_test[0]:.4f}")
+	lines.append(f"LM-Test p-value: {bp_test[1]:.4f}")
+	lines.append(f"F-Statistic: {bp_test[2]:.4f}")
+	lines.append(f"F-Test p-value: {bp_test[3]:.4f}")
+	lines.append("")
+	
+	# 4. White Test
+	lines.append("--- 4. KIỂM ĐỊNH PHƯƠNG SAI THAY ĐỔI (WHITE) ---")
+	try:
+		white_test = het_white(model.resid, model.model.exog)
+		lines.append(f"LM Statistic: {white_test[0]:.4f}")
+		lines.append(f"LM-Test p-value: {white_test[1]:.4f}")
+		lines.append(f"F-Statistic: {white_test[2]:.4f}")
+		lines.append(f"F-Test p-value: {white_test[3]:.4f}")
+	except Exception as e:
+		lines.append(f"Không thể chạy White Test (thường do không đủ degrees of freedom): {e}")
+	lines.append("")
+	
+	# 5. Kiểm định tính dừng chuỗi thời gian (ADF & PP)
+	lines.append("--- 5. KIỂM ĐỊNH TÍNH DỪNG (STATIONARITY) CỦA CÁC CHUỖI ---")
+	for col in [endog_col] + exog_cols:
+		series = df_clean[col]
+		lines.append(f"\n>> Biến: {col}")
+		
+		# ADF
+		adf_result = adfuller(series, autolag='AIC')
+		lines.append(" + Augmented Dickey-Fuller (ADF) Test:")
+		lines.append(f"   ADF Statistic: {adf_result[0]:.4f}")
+		lines.append(f"   p-value: {adf_result[1]:.4f}")
+		lines.append("   Critical Values:")
+		for key, val in adf_result[4].items():
+			lines.append(f"     {key}: {val:.4f}")
+			
+		# PP
+		pp_test = PhillipsPerron(series)
+		lines.append(" + Phillips-Perron (PP) Test:")
+		lines.append(f"   PP Statistic: {pp_test.stat:.4f}")
+		lines.append(f"   p-value: {pp_test.pvalue:.4f}")
+		
+	report_text = "\n".join(lines) + "\n"
+	return report_text
+
+
+def estimate_log_log_ols(df, endog_col, exog_cols):
+	lines = ["=== ƯỚC LƯỢNG MÔ HÌNH LOG-LOG OLS ===", f"Biến phụ thuộc (ln_Y): ln({endog_col})", f"Biến độc lập (ln_X): {', '.join(['ln(' + x + ')' for x in exog_cols])}", ""]
+	
+	# Loại bỏ NA và các giá trị <= 0 trước khi log
+	df_clean = df[[endog_col] + exog_cols].copy()
+	for col in [endog_col] + exog_cols:
+		df_clean = df_clean[df_clean[col] > 0]
+	df_clean = df_clean.dropna()
+		
+	y = np.log(df_clean[endog_col])
+	X = pd.DataFrame()
+	for col in exog_cols:
+		X[f"ln_{col}"] = np.log(df_clean[col])
+		
+	X = sm.add_constant(X)
+	
+	model = sm.OLS(y, X).fit()
+	
+	lines.append(model.summary().as_text())
+	lines.append("")
+	return "\n".join(lines) + "\n"
+
+
 def main():
 	CLEANED_DIR.mkdir(parents=True, exist_ok=True)
 	PLOTS_DIR.mkdir(parents=True, exist_ok=True)
@@ -382,6 +481,12 @@ def main():
 	gdp_df, gdp_path, gdp_plot, gdp_log = clean_gdp_per_capita()
 	panel_df, panel_path, panel_plot, panel_log = build_quarterly_panel(diesel_df, gasoline_df, volume_df, gdp_df)
 
+	# Chạy kiểm định kinh tế lượng
+	exog_cols = ["gasoline_real_usd_per_gal", "diesel_real_usd_per_gal", "gdp_per_capita_usd"]
+	endog_col = "gasoline_supplied_mbbl_per_day"
+	log_log_log = estimate_log_log_ols(panel_df, endog_col, exog_cols)
+	eco_log = run_econometric_tests(panel_df, endog_col, exog_cols)
+
 	results = [
 		(diesel_df, diesel_path, diesel_plot),
 		(gasoline_df, gasoline_path, gasoline_plot),
@@ -389,18 +494,27 @@ def main():
 		(gdp_df, gdp_path, gdp_plot),
 		(panel_df, panel_path, panel_plot),
 	]
-	log_sections = [
+	
+	# Ghi log quá trình xử lý dữ liệu
+	data_log_sections = [
 		diesel_log,
 		gasoline_log,
 		volume_log,
 		gdp_log,
 		panel_log,
 		"=== Output files ===\n" + "\n".join(
-			f"- {output_path.name}: {len(cleaned_df)} dong | plot: {plot_path.name}"
+			f"- {output_path.name}: {len(cleaned_df)} dong | plot: {plot_path.name if plot_path is not None else 'none'}"
 			for cleaned_df, output_path, plot_path in results
 		),
 	]
-	_write_log_file(log_sections)
+	_write_log_file(LOG_PATH, data_log_sections)
+
+	# Ghi log kết quả kiểm định và ước lượng mô hình
+	results_log_sections = [
+		log_log_log,
+		eco_log,
+	]
+	_write_log_file(RESULTS_LOG_PATH, results_log_sections)
 
 
 if __name__ == "__main__":

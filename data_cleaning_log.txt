@@ -74,7 +74,7 @@ gdp_per_capita_usd  60463.417  4612.815  53683.0  69168.0   60.0
 
 === Quarterly merged panel ===
 Saved file: energy_macro_panel_2010_2024_quarterly.csv
-Saved plot: energy_macro_panel_2010_2024_quarterly.png
+Saved plot: none
 Source rows: 60
 Rows removed because of missing values: 0
 Rows removed because of non-positive values: 0
@@ -97,4 +97,4 @@ gdp_per_capita_usd              60463.417  4612.815  53683.000  69168.000   60.0
 - Regular_Gasoline_Retail_Prices_clean.csv: 180 dong | plot: Regular_Gasoline_Retail_Prices_clean.png
 - Gasoline_Supplied_clean.csv: 174 dong | plot: Gasoline_Supplied_clean.png
 - GDP-per-capita-wb_Quarterly_clean.csv: 60 dong | plot: GDP-per-capita-wb_Quarterly_clean.png
-- energy_macro_panel_2010_2024_quarterly.csv: 60 dong | plot: energy_macro_panel_2010_2024_quarterly.png
+- energy_macro_panel_2010_2024_quarterly.csv: 60 dong | plot: none
