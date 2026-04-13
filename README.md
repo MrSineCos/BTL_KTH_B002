@@ -38,6 +38,7 @@ Sau khi chạy xong:
 - Các file dữ liệu đã làm sạch sẽ được lưu trong thư mục `cleaned_data/`
 - Các biểu đồ theo thời gian của từng dataset sẽ được lưu trong thư mục `plots/`
 - File log mô tả quá trình làm sạch và thống kê mô tả sẽ được lưu tại `data_cleaning_log.txt`
+- File log kết quả kiểm định và ước lượng mô hình log-log OLS được lưu tại `econometric_results.txt`
 
 ## Mô tả thư mục data
 
