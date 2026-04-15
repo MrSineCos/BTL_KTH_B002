@@ -4,71 +4,72 @@ File log: D:\Kinh tế học đại cương\BTL\Đề tài BTL B002\Code\econome
 
 
 
-=== ƯỚC LƯỢNG MÔ HÌNH LOG-LOG OLS ===
-Biến phụ thuộc (ln_Y): ln(gasoline_supplied_mbbl_per_day)
-Biến độc lập (ln_X): ln(gasoline_real_usd_per_gal), ln(diesel_real_usd_per_gal), ln(gdp_per_capita_usd)
+=== ƯỚC LƯỢNG MÔ HÌNH LOG-DIFFERENCE OLS (ROBUST SE) ===
+Biến phụ thuộc (d_ln_Y): d(ln(gasoline_supplied_mbbl_per_day))
+Biến độc lập: d(ln(gasoline_real_usd_per_gal)), d(ln(gdp_per_capita_usd)), covid_shock, energy_shock
 
                                   OLS Regression Results                                  
 ==========================================================================================
-Dep. Variable:     gasoline_supplied_mbbl_per_day   R-squared:                       0.200
-Model:                                        OLS   Adj. R-squared:                  0.158
-Method:                             Least Squares   F-statistic:                     4.677
-Date:                            Sun, 12 Apr 2026   Prob (F-statistic):            0.00551
-Time:                                    22:48:16   Log-Likelihood:                 119.05
-No. Observations:                              60   AIC:                            -230.1
-Df Residuals:                                  56   BIC:                            -221.7
-Df Model:                                       3                                         
-Covariance Type:                        nonrobust                                         
-================================================================================================
-                                   coef    std err          t      P>|t|      [0.025      0.975]
-------------------------------------------------------------------------------------------------
-const                            7.9210      0.775     10.216      0.000       6.368       9.474
-ln_gasoline_real_usd_per_gal     0.2212      0.076      2.902      0.005       0.069       0.374
-ln_diesel_real_usd_per_gal      -0.2512      0.073     -3.427      0.001      -0.398      -0.104
-ln_gdp_per_capita_usd            0.1139      0.070      1.636      0.108      -0.026       0.253
+Dep. Variable:     gasoline_supplied_mbbl_per_day   R-squared:                       0.358
+Model:                                        OLS   Adj. R-squared:                  0.311
+Method:                             Least Squares   F-statistic:                     9.807
+Date:                            Wed, 15 Apr 2026   Prob (F-statistic):           4.89e-06
+Time:                                    09:58:42   Log-Likelihood:                 126.98
+No. Observations:                              59   AIC:                            -244.0
+Df Residuals:                                  54   BIC:                            -233.6
+Df Model:                                       4                                         
+Covariance Type:                              HC3                                         
+==================================================================================================
+                                     coef    std err          z      P>|z|      [0.025      0.975]
+--------------------------------------------------------------------------------------------------
+const                              0.0019      0.005      0.386      0.700      -0.008       0.011
+d_ln_gasoline_real_usd_per_gal     0.1927      0.041      4.715      0.000       0.113       0.273
+d_ln_gdp_per_capita_usd            0.3405      0.246      1.387      0.166      -0.141       0.822
+covid_shock                       -0.0104      0.011     -0.968      0.333      -0.031       0.011
+energy_shock                      -0.0090      0.021     -0.419      0.675      -0.051       0.033
 ==============================================================================
-Omnibus:                        6.265   Durbin-Watson:                   0.738
-Prob(Omnibus):                  0.044   Jarque-Bera (JB):                5.315
-Skew:                          -0.662   Prob(JB):                       0.0701
-Kurtosis:                       3.611   Cond. No.                     1.97e+03
+Omnibus:                        1.292   Durbin-Watson:                   1.902
+Prob(Omnibus):                  0.524   Jarque-Bera (JB):                1.073
+Skew:                          -0.099   Prob(JB):                        0.585
+Kurtosis:                       2.370   Cond. No.                         70.4
 ==============================================================================
 
 Notes:
-[1] Standard Errors assume that the covariance matrix of the errors is correctly specified.
-[2] The condition number is large, 1.97e+03. This might indicate that there are
-strong multicollinearity or other numerical problems.
+[1] Standard Errors are heteroscedasticity robust (HC3)
 
 
 
 === KIỂM ĐỊNH MÔ HÌNH KINH TẾ LƯỢNG ===
 Biến phụ thuộc (Y): gasoline_supplied_mbbl_per_day
-Biến độc lập (X): gasoline_real_usd_per_gal, diesel_real_usd_per_gal, gdp_per_capita_usd
+Biến độc lập (X): gasoline_real_usd_per_gal, gdp_per_capita_usd, covid_shock, energy_shock
 
 --- 1. MA TRẬN TƯƠNG QUAN (CORRELATION MATRIX) ---
-                                gasoline_supplied_mbbl_per_day  gasoline_real_usd_per_gal  diesel_real_usd_per_gal  gdp_per_capita_usd
-gasoline_supplied_mbbl_per_day                          1.0000                    -0.2220                  -0.3171              0.1063
-gasoline_real_usd_per_gal                              -0.2220                     1.0000                   0.9457             -0.4339
-diesel_real_usd_per_gal                                -0.3171                     0.9457                   1.0000             -0.2950
-gdp_per_capita_usd                                      0.1063                    -0.4339                  -0.2950              1.0000
+                                gasoline_supplied_mbbl_per_day  gasoline_real_usd_per_gal  gdp_per_capita_usd  covid_shock  energy_shock
+gasoline_supplied_mbbl_per_day                          1.0000                    -0.2220              0.1063      -0.3336       -0.1399
+gasoline_real_usd_per_gal                              -0.2220                     1.0000             -0.4339      -0.3475        0.1760
+gdp_per_capita_usd                                      0.1063                    -0.4339              1.0000       0.2126        0.3250
+covid_shock                                            -0.3336                    -0.3475              0.2126       1.0000       -0.1048
+energy_shock                                           -0.1399                     0.1760              0.3250      -0.1048        1.0000
 
 --- 2. KIỂM ĐỊNH ĐA CỘNG TUYẾN (VIF) ---
                  Variable      VIF
-                    const 349.5520
-gasoline_real_usd_per_gal  12.6095
-  diesel_real_usd_per_gal  11.2109
-       gdp_per_capita_usd   1.4585
+                    const 399.5665
+gasoline_real_usd_per_gal   1.5182
+       gdp_per_capita_usd   1.5668
+              covid_shock   1.1529
+             energy_shock   1.3084
 
 --- 3. KIỂM ĐỊNH PHƯƠNG SAI THAY ĐỔI (BREUSCH-PAGAN) ---
-LM Statistic: 8.6974
-LM-Test p-value: 0.0336
-F-Statistic: 3.1646
-F-Test p-value: 0.0314
+LM Statistic: 7.7158
+LM-Test p-value: 0.1026
+F-Statistic: 2.0291
+F-Test p-value: 0.1030
 
 --- 4. KIỂM ĐỊNH PHƯƠNG SAI THAY ĐỔI (WHITE) ---
-LM Statistic: 16.6656
-LM-Test p-value: 0.0542
-F-Statistic: 2.1366
-F-Test p-value: 0.0434
+LM Statistic: 9.4846
+LM-Test p-value: 0.5773
+F-Statistic: 0.8193
+F-Test p-value: 0.6213
 
 --- 5. KIỂM ĐỊNH TÍNH DỪNG (STATIONARITY) CỦA CÁC CHUỖI ---
 
@@ -96,18 +97,6 @@ F-Test p-value: 0.0434
    PP Statistic: -1.6808
    p-value: 0.4410
 
->> Biến: diesel_real_usd_per_gal
- + Augmented Dickey-Fuller (ADF) Test:
-   ADF Statistic: -2.0139
-   p-value: 0.2805
-   Critical Values:
-     1%: -3.5485
-     5%: -2.9128
-     10%: -2.5941
- + Phillips-Perron (PP) Test:
-   PP Statistic: -1.7054
-   p-value: 0.4283
-
 >> Biến: gdp_per_capita_usd
  + Augmented Dickey-Fuller (ADF) Test:
    ADF Statistic: 0.0606
@@ -119,4 +108,28 @@ F-Test p-value: 0.0434
  + Phillips-Perron (PP) Test:
    PP Statistic: 0.5671
    p-value: 0.9868
+
+>> Biến: covid_shock
+ + Augmented Dickey-Fuller (ADF) Test:
+   ADF Statistic: -2.1077
+   p-value: 0.2414
+   Critical Values:
+     1%: -3.5464
+     5%: -2.9119
+     10%: -2.5937
+ + Phillips-Perron (PP) Test:
+   PP Statistic: -2.1279
+   p-value: 0.2334
+
+>> Biến: energy_shock
+ + Augmented Dickey-Fuller (ADF) Test:
+   ADF Statistic: -0.4394
+   p-value: 0.9033
+   Critical Values:
+     1%: -3.5656
+     5%: -2.9201
+     10%: -2.5980
+ + Phillips-Perron (PP) Test:
+   PP Statistic: -2.6434
+   p-value: 0.0843
 

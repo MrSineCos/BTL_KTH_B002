@@ -4,23 +4,6 @@ File log: D:\Kinh tế học đại cương\BTL\Đề tài BTL B002\Code\data_cl
 
 
 
-=== Diesel fuel retail prices ===
-Saved file: Diesel_Fuel_Retail_Prices_clean.csv
-Saved plot: Diesel_Fuel_Retail_Prices_clean.png
-Source rows: 217
-Rows removed because of missing values: 0
-Rows removed because of non-positive values: 0
-Rows removed outside 2010-2024: 37
-Duplicate dates removed: 0
-Outliers removed by IQR: Real Values=0
-Missing values detected before cleaning: Month=0, Real Values=0
-Unit standardization: Column is standardized to diesel_real_usd_per_gal.
-Final observations: 180
-Date coverage: 2010-01-31 00:00:00 -> 2024-12-31 00:00:00
-Descriptive statistics (mean, std, min, max, count):
-                          mean    std   min   max  count
-diesel_real_usd_per_gal  4.418  0.909  2.76  6.38  180.0
-
 === Regular gasoline retail prices ===
 Saved file: Regular_Gasoline_Retail_Prices_clean.csv
 Saved plot: Regular_Gasoline_Retail_Prices_clean.png
@@ -81,19 +64,17 @@ Rows removed because of non-positive values: 0
 Rows removed outside 2010-2024: 0
 Duplicate dates removed: 0
 Outliers removed by IQR: none
-Missing values detected before cleaning: date=0, diesel_real_usd_per_gal=0, gasoline_real_usd_per_gal=0, gasoline_supplied_mbbl_per_day=0, gdp_per_capita_usd=0
+Missing values detected before cleaning: date=0, gasoline_real_usd_per_gal=0, gasoline_supplied_mbbl_per_day=0, gdp_per_capita_usd=0
 Unit standardization: Monthly price and volume series are aggregated to quarterly means; GDP stays in quarterly USD per capita.
 Final observations: 60
 Date coverage: 2010-03-31 00:00:00 -> 2024-12-31 00:00:00
 Descriptive statistics (mean, std, min, max, count):
                                      mean       std        min        max  count
-diesel_real_usd_per_gal             4.418     0.901      2.860      6.150   60.0
 gasoline_real_usd_per_gal           3.896     0.813      2.463      5.533   60.0
 gasoline_supplied_mbbl_per_day   8983.631   335.515   8158.500   9583.000   60.0
 gdp_per_capita_usd              60463.417  4612.815  53683.000  69168.000   60.0
 
 === Output files ===
-- Diesel_Fuel_Retail_Prices_clean.csv: 180 dong | plot: Diesel_Fuel_Retail_Prices_clean.png
 - Regular_Gasoline_Retail_Prices_clean.csv: 180 dong | plot: Regular_Gasoline_Retail_Prices_clean.png
 - Gasoline_Supplied_clean.csv: 174 dong | plot: Gasoline_Supplied_clean.png
 - GDP-per-capita-wb_Quarterly_clean.csv: 60 dong | plot: GDP-per-capita-wb_Quarterly_clean.png

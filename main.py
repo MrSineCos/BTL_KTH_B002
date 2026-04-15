@@ -22,7 +22,6 @@ RESULTS_LOG_PATH = BASE_DIR / "econometric_results.txt"
 PLOTS_DIR = BASE_DIR / "plots"
 
 DESCRIPTIVE_STAT_COLUMNS = [
-	"diesel_real_usd_per_gal",
 	"gasoline_real_usd_per_gal",
 	"gasoline_supplied_mbbl_per_day",
 	"gdp_per_capita_usd",
@@ -226,18 +225,16 @@ def _to_quarterly(df):
 	return quarterly.reset_index()
 
 
-def build_quarterly_panel(diesel_df, gasoline_df, volume_df, gdp_df):
+def build_quarterly_panel(gasoline_df, volume_df, gdp_df):
 	output_path = CLEANED_DIR / "energy_macro_panel_2010_2024_quarterly.csv"
 
-	diesel_q = _to_quarterly(diesel_df)
 	gasoline_q = _to_quarterly(gasoline_df)
 	volume_q = _to_quarterly(volume_df)
 	gdp_q = gdp_df.copy()
 	gdp_q["date"] = pd.to_datetime(gdp_q["date"], errors="coerce")
 	gdp_q = gdp_q.sort_values("date").drop_duplicates(subset=["date"], keep="last")
 
-	panel = diesel_q.merge(gasoline_q, on="date", how="inner")
-	panel = panel.merge(volume_q, on="date", how="inner")
+	panel = gasoline_q.merge(volume_q, on="date", how="inner")
 	panel = panel.merge(gdp_q, on="date", how="inner")
 	panel = panel[(panel["date"] >= START_DATE) & (panel["date"] <= END_DATE)]
 	panel = panel.sort_values("date").reset_index(drop=True)
@@ -245,7 +242,7 @@ def build_quarterly_panel(diesel_df, gasoline_df, volume_df, gdp_df):
 	panel.to_csv(output_path, index=False)
 	plot_path = None
 	panel_diagnostics = {
-		"source_rows": min(len(diesel_q), len(gasoline_q), len(volume_q), len(gdp_q)),
+		"source_rows": min(len(gasoline_q), len(volume_q), len(gdp_q)),
 		"rows_removed_missing": 0,
 		"rows_removed_non_positive": 0,
 		"rows_removed_outside_window": 0,
@@ -265,32 +262,6 @@ def build_quarterly_panel(diesel_df, gasoline_df, volume_df, gdp_df):
 		plot_path,
 	)
 	return panel, output_path, plot_path, log_text
-
-
-def clean_diesel_prices():
-	source_path = DATA_DIR / "Diesel_Fuel_Retail_Prices.csv"
-	output_path = CLEANED_DIR / "Diesel_Fuel_Retail_Prices_clean.csv"
-
-	raw = _read_csv_with_detected_header(source_path, ["Month", "Real Values"])
-	cleaned, diagnostics = _clean_frame(
-		raw,
-		date_col="Month",
-		value_cols=["Real Values"],
-		freq="M",
-	)
-	cleaned = cleaned.rename(columns={"Real Values": "diesel_real_usd_per_gal"})
-
-	cleaned.to_csv(output_path, index=False)
-	plot_path = _plot_time_series(cleaned, "Diesel fuel retail prices", "Diesel_Fuel_Retail_Prices_clean.png")
-	log_text = _build_dataset_log(
-		"Diesel fuel retail prices",
-		cleaned,
-		diagnostics,
-		"Column is standardized to diesel_real_usd_per_gal.",
-		output_path,
-		plot_path,
-	)
-	return cleaned, output_path, plot_path, log_text
 
 
 def clean_regular_gasoline_prices():
@@ -448,23 +419,49 @@ def run_econometric_tests(df, endog_col, exog_cols):
 	return report_text
 
 
-def estimate_log_log_ols(df, endog_col, exog_cols):
-	lines = ["=== ƯỚC LƯỢNG MÔ HÌNH LOG-LOG OLS ===", f"Biến phụ thuộc (ln_Y): ln({endog_col})", f"Biến độc lập (ln_X): {', '.join(['ln(' + x + ')' for x in exog_cols])}", ""]
+def estimate_log_diff_ols(df, endog_col, exog_cols, dummy_cols=None):
+	if dummy_cols is None:
+		dummy_cols = []
+		
+	lines = ["=== ƯỚC LƯỢNG MÔ HÌNH LOG-DIFFERENCE OLS (ROBUST SE) ===", f"Biến phụ thuộc (d_ln_Y): d(ln({endog_col}))"]
+	exog_names = [f"d(ln({x}))" for x in exog_cols] + dummy_cols
+	lines.append(f"Biến độc lập: {', '.join(exog_names)}")
+	lines.append("")
 	
-	# Loại bỏ NA và các giá trị <= 0 trước khi log
-	df_clean = df[[endog_col] + exog_cols].copy()
+	# Lấy các cột cần thiết
+	cols_to_use = [endog_col] + exog_cols + dummy_cols
+	# Giữ lại index gốc để merge lại sau khi lấy sai phân
+	df_clean = df[cols_to_use].copy()
+	
+	# Loại bỏ NA và các giá trị <= 0 trước khi log cho biến liên tục
 	for col in [endog_col] + exog_cols:
 		df_clean = df_clean[df_clean[col] > 0]
 	df_clean = df_clean.dropna()
 		
-	y = np.log(df_clean[endog_col])
-	X = pd.DataFrame()
+	# Tạo DataFrame chứa log
+	log_df = pd.DataFrame(index=df_clean.index)
+	log_df[endog_col] = np.log(df_clean[endog_col])
 	for col in exog_cols:
-		X[f"ln_{col}"] = np.log(df_clean[col])
+		log_df[col] = np.log(df_clean[col])
 		
+	# Lấy sai phân bậc 1 (difference) và drop NA
+	diff_df = log_df.diff()
+	
+	# Thêm các biến dummy (không lấy sai phân)
+	for dummy in dummy_cols:
+		diff_df[dummy] = df_clean[dummy]
+		
+	diff_df = diff_df.dropna()
+	
+	y = diff_df[endog_col]
+	X = diff_df[exog_cols + dummy_cols].copy()
+	rename_dict = {col: f"d_ln_{col}" for col in exog_cols}
+	X = X.rename(columns=rename_dict)
+	
 	X = sm.add_constant(X)
 	
-	model = sm.OLS(y, X).fit()
+	# Ước lượng với Robust Standard Errors (HC3)
+	model = sm.OLS(y, X).fit(cov_type='HC3')
 	
 	lines.append(model.summary().as_text())
 	lines.append("")
@@ -475,20 +472,23 @@ def main():
 	CLEANED_DIR.mkdir(parents=True, exist_ok=True)
 	PLOTS_DIR.mkdir(parents=True, exist_ok=True)
 
-	diesel_df, diesel_path, diesel_plot, diesel_log = clean_diesel_prices()
 	gasoline_df, gasoline_path, gasoline_plot, gasoline_log = clean_regular_gasoline_prices()
 	volume_df, volume_path, volume_plot, volume_log = clean_gasoline_supplied()
 	gdp_df, gdp_path, gdp_plot, gdp_log = clean_gdp_per_capita()
-	panel_df, panel_path, panel_plot, panel_log = build_quarterly_panel(diesel_df, gasoline_df, volume_df, gdp_df)
+	panel_df, panel_path, panel_plot, panel_log = build_quarterly_panel(gasoline_df, volume_df, gdp_df)
+
+	# Tạo biến dummy cho COVID shock (2020-2021) và Energy shock (Nga - Ukraine, 2022)
+	panel_df["covid_shock"] = ((panel_df["date"] >= "2020-01-01") & (panel_df["date"] <= "2021-12-31")).astype(int)
+	panel_df["energy_shock"] = ((panel_df["date"] >= "2022-01-01") & (panel_df["date"] <= "2022-12-31")).astype(int)
 
 	# Chạy kiểm định kinh tế lượng
-	exog_cols = ["gasoline_real_usd_per_gal", "diesel_real_usd_per_gal", "gdp_per_capita_usd"]
+	exog_cols = ["gasoline_real_usd_per_gal", "gdp_per_capita_usd"]
+	dummy_cols = ["covid_shock", "energy_shock"]
 	endog_col = "gasoline_supplied_mbbl_per_day"
-	log_log_log = estimate_log_log_ols(panel_df, endog_col, exog_cols)
-	eco_log = run_econometric_tests(panel_df, endog_col, exog_cols)
+	log_diff_log = estimate_log_diff_ols(panel_df, endog_col, exog_cols, dummy_cols)
+	eco_log = run_econometric_tests(panel_df, endog_col, exog_cols + dummy_cols)
 
 	results = [
-		(diesel_df, diesel_path, diesel_plot),
 		(gasoline_df, gasoline_path, gasoline_plot),
 		(volume_df, volume_path, volume_plot),
 		(gdp_df, gdp_path, gdp_plot),
@@ -497,7 +497,6 @@ def main():
 	
 	# Ghi log quá trình xử lý dữ liệu
 	data_log_sections = [
-		diesel_log,
 		gasoline_log,
 		volume_log,
 		gdp_log,
@@ -511,7 +510,7 @@ def main():
 
 	# Ghi log kết quả kiểm định và ước lượng mô hình
 	results_log_sections = [
-		log_log_log,
+		log_diff_log,
 		eco_log,
 	]
 	_write_log_file(RESULTS_LOG_PATH, results_log_sections)
